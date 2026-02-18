@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Observability Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0d1117;
+      --bg-card: #161b22;
+      --bg-hover: #21262d;
+      --border: #30363d;
+      --text: #e6edf3;
+      --text-dim: #8b949e;
+      --accent: #58a6ff;
+      --success: #3fb950;
+      --warning: #d29922;
+      --error: #f85149;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Outfit', sans-serif; background: var(--bg-dark); color: var(--text); min-height: 100vh; padding: 0; margin: 0; }
+    .container { max-width: 100%; width: 100%; padding: 1.5rem 2rem; box-sizing: border-box; }
+    .card { background: linear-gradient(165deg, #161b22 0%, #0d1117 100%); border: 1px solid var(--border); border-radius: 14px; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 1px 0 rgba(255,255,255,0.04) inset; transition: box-shadow 0.2s; }
+    .card:hover { box-shadow: 0 12px 40px rgba(0,0,0,0.45), 0 1px 0 rgba(255,255,255,0.05) inset; }
+
+    .header-card { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(135deg, rgba(88, 166, 255, 0.06) 0%, transparent 50%); border-color: rgba(88, 166, 255, 0.2); }
+    .header-card h1 { font-size: 1.85rem; font-weight: 700; letter-spacing: -0.04em; color: var(--text); }
+    .refresh-btn { display: flex; align-items: center; gap: 8px; padding: 10px 20px; background: linear-gradient(180deg, rgba(48, 54, 61, 0.5) 0%, var(--bg-hover) 100%); color: var(--text); border: 1px solid var(--border); border-radius: 10px; font-size: 0.9rem; font-weight: 500; cursor: pointer; transition: all 0.25s; }
+    .refresh-btn:hover { background: var(--accent); color: var(--bg-dark); border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(88, 166, 255, 0.3); }
+
+    .stats-card { overflow: hidden; border-color: rgba(48, 54, 61, 0.7); }
+    .stats-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 1rem; }
+    .stats-header h2 { font-size: 1.2rem; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
+    .resolution-select { padding: 10px 16px; background: linear-gradient(180deg, rgba(48, 54, 61, 0.4) 0%, var(--bg-hover) 100%); color: var(--text); border: 1px solid var(--border); border-radius: 10px; font-size: 0.9rem; cursor: pointer; font-family: 'JetBrains Mono', monospace; transition: all 0.2s; }
+    .resolution-select:hover { border-color: var(--accent); color: var(--accent); }
+    .chart-wrapper { margin: 0; width: 100%; }
+    .chart-container { height: 340px; width: 100%; position: relative; background: linear-gradient(180deg, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.15) 100%); border-radius: 12px; padding: 1.25rem; border: 1px solid rgba(48, 54, 61, 0.5); box-shadow: inset 0 1px 0 rgba(255,255,255,0.02); }
+    .chart-svg { width: 100%; height: 100%; display: block; }
+    .chart-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+    .chart-area { fill: url(#grad); }
+    .chart-point { cursor: pointer; }
+    .chart-axis { stroke: var(--border); stroke-width: 1; }
+    .chart-tick { stroke: var(--border); stroke-width: 1; }
+    .chart-ylabel { fill: var(--text-dim); font-size: 11px; font-family: 'JetBrains Mono', monospace; text-anchor: end; }
+    .chart-y-title { fill: var(--text-dim); font-size: 11px; text-anchor: middle; }
+    .chart-xlabel { fill: var(--text-dim); font-size: 10px; font-family: 'JetBrains Mono', monospace; text-anchor: middle; }
+    .tooltip { position: fixed; background: var(--bg-card); border: 1px solid var(--border); padding: 8px 12px; border-radius: 6px; font-size: 0.85rem; pointer-events: none; z-index: 1000; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
+
+    .search-card { border-color: rgba(48, 54, 61, 0.7); }
+    .search-bar { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; }
+    .search-bar .filter-group { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg-hover); }
+    .search-input { flex: 1; min-width: 180px; padding: 14px 18px; background: rgba(22, 27, 34, 0.8); color: var(--text); border: 1px solid var(--border); border-radius: 10px; font-size: 0.95rem; margin-right: 8px; transition: border-color 0.2s; }
+    .search-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.15); }
+    .search-input::placeholder { color: var(--text-dim); }
+    .filter-select { padding: 14px 32px 14px 16px; background: var(--bg-hover); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; cursor: pointer; font-family: 'JetBrains Mono', monospace; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b949e' d='M6 8L1 3h10z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; margin-right: 8px; }
+    .filter-select:hover, .filter-select:focus { border-color: var(--accent); }
+    .filter-btn { padding: 14px 24px; font-weight: 600; font-size: 0.9rem; background: linear-gradient(180deg, rgba(48, 54, 61, 0.4) 0%, var(--bg-hover) 100%); color: var(--text); border: 1px solid var(--border); cursor: pointer; border-radius: 10px; transition: all 0.2s; }
+    .apply-btn { margin-right: 8px; }
+    .filter-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(88, 166, 255, 0.1); }
+
+    .endpoints-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.25rem; margin-top: 1.5rem; }
+    .endpoint-card { display: flex; flex-direction: column; gap: 14px; padding: 1.5rem 1.75rem; background: linear-gradient(155deg, rgba(33, 38, 45, 0.7) 0%, rgba(22, 27, 34, 0.98) 100%); border: 1px solid rgba(48, 54, 61, 0.65); border-radius: 14px; cursor: pointer; text-align: left; transition: all 0.25s ease; box-shadow: 0 4px 16px rgba(0,0,0,0.3), 0 1px 0 rgba(255,255,255,0.03) inset; position: relative; overflow: hidden; }
+    .endpoint-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, transparent, rgba(88, 166, 255, 0.4), transparent); opacity: 0; transition: opacity 0.25s; }
+    .endpoint-card:hover { border-color: rgba(88, 166, 255, 0.55); transform: translateY(-4px); box-shadow: 0 16px 36px rgba(0,0,0,0.4), 0 0 0 1px rgba(88, 166, 255, 0.25), 0 1px 0 rgba(255,255,255,0.04) inset; }
+    .endpoint-card:hover::before { opacity: 1; }
+    .endpoint-path { font-family: 'JetBrains Mono', monospace; font-size: 0.95rem; font-weight: 500; color: var(--accent); display: flex; align-items: flex-start; gap: 10px; flex-wrap: nowrap; }
+    .endpoint-method { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; background: linear-gradient(135deg, rgba(88, 166, 255, 0.25) 0%, rgba(88, 166, 255, 0.12) 100%); color: var(--accent); padding: 3px 10px; border-radius: 5px; border: 1px solid rgba(88, 166, 255, 0.3); flex-shrink: 0; min-width: 58px; text-align: center; }
+    .endpoint-path-text { flex: 1; min-width: 0; word-break: break-all; overflow-wrap: break-word; }
+    .endpoint-meta { font-size: 0.9rem; color: var(--text-dim); display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; margin-top: 4px; padding-top: 12px; border-top: 1px solid rgba(48, 54, 61, 0.5); }
+    .endpoint-meta strong { color: var(--text); font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+
+    .detail-view { display: none; }
+    .detail-view.active { display: block; }
+    .dashboard-view { display: block; }
+    .dashboard-view.hidden { display: none; }
+    .back-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; background: transparent; color: var(--text-dim); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 1rem; cursor: pointer; font-size: 0.9rem; }
+    .back-btn:hover { color: var(--accent); border-color: var(--accent); }
+    .detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .detail-item { display: flex; flex-direction: column; gap: 4px; }
+    .detail-label { font-size: 0.8rem; color: var(--text-dim); text-transform: uppercase; }
+    .detail-value { font-size: 1.1rem; font-weight: 600; font-family: 'JetBrains Mono', monospace; }
+
+    .detail-header { font-family: 'JetBrains Mono', monospace; font-size: 1.35rem; color: var(--text); margin-bottom: 1.25rem; font-weight: 600; }
+    .detail-header .method { color: var(--text-dim); margin-right: 6px; }
+    .detail-header .path { color: var(--accent); }
+    .metric-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1rem; }
+    .metric-card { background: rgba(33, 38, 45, 0.6); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 1rem; border-left: 3px solid var(--accent); transition: all 0.2s; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .metric-card:hover { background: rgba(33, 38, 45, 0.9); border-color: rgba(88, 166, 255, 0.3); }
+    .metric-card .label { font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 500; }
+    .metric-card .value { font-size: 1.35rem; font-weight: 700; font-family: 'JetBrains Mono', monospace; letter-spacing: -0.02em; }
+    .metric-card .value.success { color: var(--success); }
+    .metric-card .value.error { color: var(--error); }
+
+    .detail-tabs-card { padding: 1rem 1.25rem; }
+    .detail-tabs { display: flex; gap: 4px; margin: 0 0 0.75rem 0; }
+    .detail-tab { padding: 10px 18px; background: var(--bg-hover); color: var(--text-dim); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 0.9rem; font-weight: 500; transition: all 0.2s; }
+    .detail-tab:hover { border-color: var(--accent); color: var(--accent); background: rgba(88, 166, 255, 0.08); }
+    .detail-tab.active { background: var(--accent); color: var(--bg-dark); border-color: var(--accent); }
+    .detail-tab-content { padding: 0.5rem 0; min-height: 0; color: var(--text-dim); }
+    .detail-tab-content h4 { color: var(--text); margin-bottom: 1rem; font-size: 1rem; font-weight: 600; letter-spacing: -0.02em; }
+
+    .aggregated-heading { font-size: 1.15rem; font-weight: 600; margin-bottom: 0.75rem; color: var(--text); letter-spacing: -0.02em; }
+    .aggregated-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; }
+    .aggregated-item { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; padding: 0.6rem 1rem; background: rgba(33, 38, 45, 0.5); border: 1px solid var(--border); border-radius: 10px; transition: all 0.2s; flex-wrap: wrap; }
+    .aggregated-item:hover { background: rgba(33, 38, 45, 0.8); border-color: rgba(88, 166, 255, 0.25); }
+    .aggregated-item .agg-label { font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 500; }
+    .aggregated-item .agg-value { font-size: 1.2rem; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--accent); }
+    .detail-agg-card { padding: 0.75rem 1.25rem 0.75rem 1.25rem; }
+    .calls-table { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 0; }
+    .calls-table th, .calls-table td { padding: 12px 16px; border-bottom: 1px solid rgba(48, 54, 61, 0.4); }
+    .calls-table thead th { background: rgba(0,0,0,0.25); color: var(--text-dim); font-size: 0.7rem; text-transform: uppercase; font-weight: 600; letter-spacing: 0.06em; }
+    .calls-table thead th:first-child { border-radius: 6px 0 0 0; }
+    .calls-table thead th:last-child { border-radius: 0 6px 0 0; text-align: right; }
+    .calls-table tbody tr:hover { background: rgba(88, 166, 255, 0.05); }
+    .calls-table tbody td { font-size: 0.9rem; font-family: 'JetBrains Mono', monospace; }
+    .calls-table tbody td:last-child { text-align: right; color: var(--text-dim); font-weight: 500; }
+    .calls-table .call-cell { display: flex; flex-direction: column; gap: 6px; }
+    .calls-table .call-link { color: var(--accent); cursor: pointer; text-decoration: none; font-weight: 500; }
+    .calls-table .call-link:hover { text-decoration: underline; }
+    .calls-table .db-badge { display: inline-block; font-size: 0.65rem; background: rgba(88, 166, 255, 0.2); color: var(--accent); padding: 3px 8px; border-radius: 4px; font-weight: 600; letter-spacing: 0.05em; width: fit-content; }
+    .calls-table .call-link:hover { opacity: 0.8; }
+    .db-calls-layout { display: flex; flex-direction: row; gap: 1.5rem; align-items: flex-start; }
+    .db-calls-table-wrap { flex: 1; min-width: 0; overflow-x: auto; }
+    .calls-table-wrap { background: rgba(33, 38, 45, 0.4); border-radius: 10px; padding: 0.5rem; border: 1px solid var(--border); }
+    .query-viewer-card { flex: 0 0 360px; padding: 1.5rem; background: linear-gradient(180deg, rgba(33, 38, 45, 0.5) 0%, rgba(22, 27, 34, 0.95) 100%); border: 1px solid var(--border); border-radius: 10px; min-height: 180px; box-shadow: 0 2px 12px rgba(0,0,0,0.2); }
+    .query-viewer-card .placeholder { color: var(--text-dim); font-style: italic; font-size: 0.95rem; }
+    .query-viewer-card .query-display { font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; color: var(--accent); white-space: pre-wrap; word-break: break-all; padding: 0.5rem 0; }
+    .calls-table .status-ok { color: var(--success); }
+    .calls-table .status-error { color: var(--error); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    @media (max-width: 900px) {
+      .db-calls-layout { flex-direction: column; }
+      .query-viewer-card { flex: 1 1 auto; width: 100%; min-height: 120px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="dashboard" class="dashboard-view">
+      <div class="card header-card">
+        <h1>Observability Dashboard</h1>
+        <button class="refresh-btn" onclick="refresh()">↻ Refresh</button>
+      </div>
+
+      <div class="card stats-card">
+        <div class="stats-header">
+          <h2>Statistical View of Active User</h2>
+          <select id="resolution" class="resolution-select" onchange="updateChart()">
+            <option value="hr">hr</option>
+            <option value="1day">1day</option>
+            <option value="1week">1week</option>
+            <option value="1month">1month</option>
+          </select>
+        </div>
+        <div class="chart-container">
+          <svg class="chart-svg" id="chartSvg" viewBox="0 0 700 280">
+            <defs>
+              <linearGradient id="grad" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0%" stop-color="rgba(88,166,255,0.2)"/>
+                <stop offset="100%" stop-color="rgba(88,166,255,0)"/>
+              </linearGradient>
+            </defs>
+            <g id="chartAxes"></g>
+            <path id="chartArea" class="chart-area"/>
+            <path id="chartLine" class="chart-line"/>
+            <g id="chartPoints"></g>
+          </svg>
+        </div>
+      </div>
+
+      <div class="card search-card">
+        <div class="search-bar">
+          <input type="text" class="search-input" id="searchInput" placeholder="Search the endpoints">
+          <select id="methodFilter" class="filter-select">
+            <option value="ALL">Method</option>
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="DELETE">DELETE</option>
+            <option value="PATCH">PATCH</option>
+          </select>
+          <button class="filter-btn apply-btn" onclick="applySearch()">Apply</button>
+          <button class="filter-btn reset-btn" onclick="resetFilters()">Reset</button>
+        </div>
+        <div class="endpoints-grid" id="endpointsGrid"></div>
+      </div>
+    </div>
+
+    <div id="detail" class="detail-view">
+      <button class="back-btn" onclick="showDashboard()">← Back to Dashboard</button>
+      <div class="card" id="detailCard"></div>
+    </div>
+  </div>
+
+  <div class="tooltip" id="tooltip" style="display:none"></div>
+
+  <script>
+    const STATUSES = [200, 201, 204, 400, 401, 404, 500];
+    const NETWORK_CALL_TYPES = [
+      { call: 'GET /api/v1/products/list', isDb: false },
+      { call: 'GET /api/v1/users/profile', isDb: false },
+      { call: 'POST /api/v1/orders', isDb: false },
+      { call: 'Redis cache lookup', isDb: false },
+      { call: 'DB Query 1', isDb: true, sql: 'SELECT * FROM users WHERE id = ?' },
+      { call: 'DB Query 2', isDb: true, sql: 'SELECT id, name, email FROM users WHERE status = \'active\'' },
+      { call: 'DB Query 3', isDb: true, sql: 'INSERT INTO audit_log (user_id, action, created_at) VALUES (?, ?, NOW())' },
+      { call: 'DB: SELECT users', isDb: true, sql: 'SELECT * FROM users WHERE id = ?' },
+      { call: 'DB: INSERT audit_log', isDb: true, sql: 'INSERT INTO audit_log (user_id, action, created_at) VALUES (?, ?, NOW())' },
+      { call: 'DB: UPDATE session', isDb: true, sql: 'UPDATE session SET last_activity = ? WHERE id = ?' },
+      { call: 'GET /external/payment/gateway', isDb: false },
+      { call: 'Elasticsearch search', isDb: false }
+    ];
+    const CALL_STATUSES = [
+      { label: '200 OK', css: 'status-ok' },
+      { label: '304 CACHE', css: 'status-ok' },
+      { label: '503 DOWN', css: 'status-error' },
+      { label: '200 OK', css: 'status-ok' },
+      { label: '200 OK', css: 'status-ok' }
+    ];
+    const ENDPOINTS = [
+      { path: '/activate', method: 'POST' },
+      { path: '/login', method: 'POST' },
+      { path: '/mfa/verify', method: 'POST' },
+      { path: '/logout', method: 'POST' },
+      { path: '/context', method: 'GET' },
+      { path: '/switch-organization', method: 'POST' },
+      { path: '/api/form-templates', method: 'GET' },
+      { path: '/api/health', method: 'GET' },
+      { path: '/', method: 'POST' },
+      { path: '/-delete', method: 'DELETE' },
+      { path: '/hard-delete', method: 'DELETE' },
+      { path: '/', method: 'GET' },
+      { path: '/filters', method: 'POST' },
+      { path: '/count', method: 'POST' },
+      { path: '/:organization_public_id', method: 'GET' },
+      { path: '/', method: 'POST' },
+      { path: '/', method: 'PATCH' },
+      { path: '/', method: 'DELETE' },
+      { path: '/list', method: 'POST' },
+      { path: '/available', method: 'GET' },
+      { path: '/', method: 'POST' },
+      { path: '/', method: 'PATCH' },
+      { path: '/', method: 'DELETE' },
+      { path: '/users/add', method: 'POST' },
+      { path: '/users/remove', method: 'POST' },
+      { path: '/list', method: 'POST' },
+      { path: '/system/list', method: 'POST' },
+      { path: '/count', method: 'POST' },
+      { path: '/', method: 'GET' },
+      { path: '/actions', method: 'GET' },
+      { path: '/patients/search', method: 'GET' },
+      { path: '/upload', method: 'POST' },
+      { path: '/list', method: 'POST' },
+      { path: '/filters', method: 'POST' },
+      { path: '/filer-object/:publicId', method: 'GET' },
+      { path: '/secure-page/:pagePublicId', method: 'GET' },
+      { path: '/filer-object', method: 'PUT' },
+      { path: '/update', method: 'POST' },
+      { path: '/assign', method: 'POST' },
+      { path: '/file', method: 'POST' },
+      { path: '/reject', method: 'POST' },
+      { path: '/revert', method: 'POST' },
+      { path: '/archieve', method: 'POST' },
+      { path: '/workflow-status-counts', method: 'POST' },
+      { path: '/', method: 'GET' },
+      { path: '/', method: 'POST' },
+      { path: '/', method: 'PATCH' },
+      { path: '/get', method: 'POST' },
+      { path: '/system', method: 'PATCH' },
+      { path: '/system/get', method: 'POST' },
+      { path: '/', method: 'DELETE' },
+      { path: '/hard-delete', method: 'DELETE' },
+      { path: '/invite/data-controller', method: 'POST' },
+      { path: '/invite/clinical-administrator', method: 'POST' },
+      { path: '/invite/practice-manager', method: 'POST' },
+      { path: '/invite/auditor', method: 'POST' },
+      { path: '/dev', method: 'POST' },
+      { path: '/dev', method: 'DELETE' },
+      { path: '/', method: 'POST' },
+      { path: '/:user_public_id', method: 'GET' },
+      { path: '/:user_public_id/reset-mfa', method: 'POST' },
+      { path: '/:user_public_id/resend-invite', method: 'POST' },
+      { path: '/:user_public_id/remove-membership', method: 'POST' },
+      { path: '/filters', method: 'POST' },
+      { path: '/count', method: 'POST' }
+    ];
+
+    let endpoints = [];
+    let filteredEndpoints = [];
+    let appliedQuery = '';
+    let appliedMethod = 'ALL';
+    // Status filter removed (keeping endpoint status for internal demo data only)
+    let selectedEndpointId = null;
+    let selectedDetailTab = 'summary';
+
+    function generateEndpoints() {
+      return ENDPOINTS.map((ep, i) => {
+        const totalTime = Math.round(50 + Math.random() * 450);
+        const p99 = Math.round(120 + Math.random() * 380);
+        const totalNetworkCalls = Math.floor(25 + Math.random() * 35);
+        const dbCallsCount = Math.min(Math.floor(8 + Math.random() * 15), totalNetworkCalls);
+        const calls = Math.floor(1000 + Math.random() * 98000);
+        const successRate = (97 + Math.random() * 2.5).toFixed(1);
+        const errorRate = (0.5 + Math.random() * 2).toFixed(1);
+        const waitTime = Math.round(totalTime * (0.2 + Math.random() * 0.3));
+        const computeTime = Math.round(totalTime * (0.3 + Math.random() * 0.4));
+
+        const dbTypes = NETWORK_CALL_TYPES.filter(t => t.isDb);
+        const otherTypes = NETWORK_CALL_TYPES.filter(t => !t.isDb);
+        const isDbSlot = [];
+        for (let j = 0; j < totalNetworkCalls; j++) isDbSlot.push(j < dbCallsCount);
+        for (let i = isDbSlot.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [isDbSlot[i], isDbSlot[j]] = [isDbSlot[j], isDbSlot[i]];
+        }
+        const networkCallsDetail = [];
+        let baseMs = 0;
+        let dbIdx = 0, otherIdx = 0;
+        const baseTime = new Date();
+        baseTime.setHours(8, 30, 49, 0);
+        for (let j = 0; j < totalNetworkCalls; j++) {
+          const isDb = isDbSlot[j];
+          const callInfo = isDb ? dbTypes[dbIdx++ % dbTypes.length] : otherTypes[otherIdx++ % otherTypes.length];
+          const duration = Math.round(12 + Math.random() * 120);
+          const startMs = baseMs;
+          baseMs += duration + Math.round(Math.random() * 25);
+          const statusIdx = duration > 100 ? 2 : (Math.random() > 0.85 ? 2 : (Math.random() > 0.6 ? 1 : 0));
+          const status = CALL_STATUSES[statusIdx];
+          const startDate = new Date(baseTime.getTime() + startMs);
+          const endDate = new Date(baseTime.getTime() + startMs + duration);
+          const hash = isDb ? genHash() : null;
+          const sql = isDb && callInfo.sql ? callInfo.sql : null;
+          networkCallsDetail.push({
+            call: callInfo.call,
+            hash,
+            sql,
+            status: status.label,
+            statusCss: status.css,
+            startTime: formatTimestamp(startDate),
+            endTime: formatTimestamp(endDate),
+            totalTime: duration + 'ms',
+            isDb
+          });
+        }
+
+        return {
+          id: i + 1,
+          endpoint: ep.path,
+          method: ep.method,
+          status: STATUSES[i % STATUSES.length],
+          totalTime,
+          p99,
+          networkCalls: totalNetworkCalls,
+          dbCalls: dbCallsCount,
+          networkCallsDetail,
+          calls,
+          averageLatency: Math.round(totalTime * 0.85 + Math.random() * 30),
+          successRate,
+          errorRate,
+          waitTime,
+          computeTime
+        };
+      });
+    }
+
+    function genHash() {
+      const chars = '0123456789abcdef';
+      let h = '';
+      for (let i = 0; i < 8; i++) h += chars[Math.floor(Math.random() * 16)];
+      return h;
+    }
+
+    function formatTimestamp(d) {
+      const pad = n => String(n).padStart(2, '0');
+      return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+    }
+
+    function getChartData(res) {
+      const now = new Date();
+      let labels = [], data = [];
+      if (res === 'hr') {
+        for (let i = 23; i >= 0; i--) {
+          const d = new Date(now);
+          d.setHours(d.getHours() - i);
+          labels.push(d.getHours() + ':00');
+          data.push(50 + Math.floor(Math.random() * 200));
+        }
+      } else if (res === '1day') {
+        for (let i = 23; i >= 0; i -= 2) {
+          const d = new Date(now);
+          d.setHours(d.getHours() - i);
+          labels.push(String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0') + ' ' + d.getHours() + ':00');
+          data.push(80 + Math.floor(Math.random() * 300));
+        }
+      } else if (res === '1week') {
+        const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+        for (let i = 6; i >= 0; i--) {
+          const d = new Date(now);
+          d.setDate(d.getDate() - i);
+          labels.push(days[d.getDay()] + ' ' + d.getDate());
+          data.push(150 + Math.floor(Math.random() * 400));
+        }
+      } else {
+        for (let i = 3; i >= 0; i--) {
+          const d = new Date(now);
+          d.setMonth(d.getMonth() - i);
+          labels.push(d.toLocaleString('default', {month:'short'}) + ' ' + d.getFullYear());
+          data.push(300 + Math.floor(Math.random() * 500));
+        }
+      }
+      return { labels, data };
+    }
+
+    function updateChart() {
+      const res = document.getElementById('resolution').value;
+      const { labels, data } = getChartData(res);
+      const leftPad = 42, topPad = 15, bottomPad = 45;
+      const chartLeft = leftPad, chartRight = 690, chartTop = topPad, chartBottom = 210;
+      const plotW = chartRight - chartLeft, plotH = chartBottom - chartTop;
+      const maxVal = Math.max(...data, 1);
+      const yTicks = 5;
+      const yStep = Math.ceil(maxVal / (yTicks - 1) / 50) * 50 || 50;
+      const yMax = yStep * (yTicks - 1);
+
+      const xs = labels.map((_, i) => chartLeft + (i / (labels.length - 1 || 1)) * plotW);
+      const ys = data.map(v => chartBottom - (v / yMax) * plotH);
+
+      let areaPath = 'M' + xs[0] + ',' + chartBottom + ' L';
+      let linePath = 'M' + xs[0] + ',' + ys[0];
+      for (let i = 1; i < xs.length; i++) {
+        areaPath += xs[i] + ',' + ys[i] + ' ';
+        linePath += ' L' + xs[i] + ',' + ys[i];
+      }
+      areaPath += ' L' + xs[xs.length - 1] + ',' + chartBottom + ' Z';
+
+      document.getElementById('chartArea').setAttribute('d', areaPath);
+      document.getElementById('chartLine').setAttribute('d', linePath);
+
+      const ns = 'http://www.w3.org/2000/svg';
+      const axesEl = document.getElementById('chartAxes');
+      let axesHtml = '<line x1="' + chartLeft + '" y1="' + chartTop + '" x2="' + chartLeft + '" y2="' + chartBottom + '" class="chart-axis"/>' +
+        '<line x1="' + chartLeft + '" y1="' + chartBottom + '" x2="' + chartRight + '" y2="' + chartBottom + '" class="chart-axis"/>';
+      for (let i = 0; i < yTicks; i++) {
+        const y = chartBottom - (i / (yTicks - 1)) * plotH;
+        const val = Math.round(i * yStep);
+        axesHtml += '<line x1="' + chartLeft + '" y1="' + y + '" x2="' + (chartLeft - 5) + '" y2="' + y + '" class="chart-tick"/>' +
+          '<text x="' + (chartLeft - 8) + '" y="' + (y + 4) + '" class="chart-ylabel">' + val + '</text>';
+      }
+      const yMid = (chartTop + chartBottom) / 2;
+      axesHtml += '<text x="12" y="' + yMid + '" class="chart-y-title" transform="rotate(-90, 12, ' + yMid + ')">Number of Active Users</text>';
+      for (let i = 0; i < labels.length; i++) {
+        const x = xs[i];
+        const rot = labels.length > 8 ? -45 : 0;
+        const dy = labels.length > 8 ? 8 : 18;
+        const labelHtml = rot !== 0
+          ? '<text x="' + x + '" y="' + (chartBottom + dy) + '" class="chart-xlabel" transform="rotate(' + rot + ' ' + x + ' ' + (chartBottom + dy) + ')">' + labels[i] + '</text>'
+          : '<text x="' + x + '" y="' + (chartBottom + dy) + '" class="chart-xlabel">' + labels[i] + '</text>';
+        axesHtml += labelHtml;
+      }
+      axesEl.innerHTML = axesHtml;
+
+      const pointsEl = document.getElementById('chartPoints');
+      pointsEl.innerHTML = '';
+      for (let i = 0; i < xs.length; i++) {
+        const g = document.createElementNS(ns, 'g');
+        g.classList.add('chart-point');
+        g.setAttribute('transform', 'translate(' + xs[i] + ',' + ys[i] + ')');
+        g.innerHTML = '<circle r="4" fill="#58a6ff"/>';
+        g.onmouseenter = () => {
+          const t = document.getElementById('tooltip');
+          t.textContent = labels[i] + ': ' + data[i] + ' users';
+          t.style.display = 'block';
+        };
+        g.onmousemove = (e) => {
+          const t = document.getElementById('tooltip');
+          t.style.left = (e.clientX + 10) + 'px';
+          t.style.top = (e.clientY + 10) + 'px';
+        };
+        g.onmouseleave = () => document.getElementById('tooltip').style.display = 'none';
+        pointsEl.appendChild(g);
+      }
+    }
+
+    function renderEndpoints() {
+      const hasFilters = appliedQuery || appliedMethod !== 'ALL';
+      const list = hasFilters ? filteredEndpoints : endpoints;
+      document.getElementById('endpointsGrid').innerHTML = list.map(ep => {
+        return '<div class="endpoint-card" onclick="showDetail(' + ep.id + ')">' +
+          '<div class="endpoint-path"><span class="endpoint-method">' + ep.method + '</span><span class="endpoint-path-text">' + ep.endpoint + '</span></div>' +
+          '<div class="endpoint-meta">' +
+          '<span>Calls: <strong>' + ep.calls.toLocaleString() + '</strong></span>' +
+          '<span>P99 latency: <strong>' + ep.p99 + 'ms</strong></span>' +
+          '</div></div>';
+      }).join('');
+    }
+
+    function applySearch() {
+      appliedQuery = document.getElementById('searchInput').value.trim().toLowerCase();
+      appliedMethod = document.getElementById('methodFilter').value;
+      filteredEndpoints = endpoints.filter(ep => {
+        const matchSearch = !appliedQuery || ep.endpoint.toLowerCase().includes(appliedQuery) || ep.method.toLowerCase().includes(appliedQuery);
+        const matchMethod = appliedMethod === 'ALL' || ep.method === appliedMethod;
+        return matchSearch && matchMethod;
+      });
+      renderEndpoints();
+    }
+
+    function resetFilters() {
+      appliedQuery = '';
+      appliedMethod = 'ALL';
+      document.getElementById('searchInput').value = '';
+      document.getElementById('methodFilter').value = 'ALL';
+      filteredEndpoints = [];
+      renderEndpoints();
+    }
+
+    function showDbQuery(hash) {
+      const query = window._dbQueriesByHash && window._dbQueriesByHash[hash];
+      const ph = document.getElementById('dbQueryPlaceholder');
+      const disp = document.getElementById('dbQueryDisplay');
+      if (ph && disp) {
+        if (query) {
+          ph.style.display = 'none';
+          disp.style.display = 'block';
+          disp.textContent = query;
+        } else {
+          ph.style.display = 'block';
+          disp.style.display = 'none';
+        }
+      }
+    }
+
+    function setDetailTab(tab) {
+      selectedDetailTab = tab;
+      ['tabSummary','tabNetwork'].forEach((id, i) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('active', ['summary','network'][i] === tab);
+      });
+      ['panelSummary','panelNetwork'].forEach((id, i) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('active', ['summary','network'][i] === tab);
+      });
+      const aggCard = document.getElementById('detailAggCard');
+      if (aggCard) aggCard.style.display = tab === 'network' ? 'none' : 'block';
+    }
+
+    function renderDetailTabContent() {
+      const ep = endpoints.find(e => e.id === selectedEndpointId);
+      if (!ep) return;
+      const summaryEl = document.getElementById('panelSummary');
+      const networkEl = document.getElementById('panelNetwork');
+      if (summaryEl) summaryEl.innerHTML = '<div class="detail-tab-content"></div>';
+      if (networkEl) {
+        window._dbQueriesByHash = {};
+        (ep.networkCallsDetail || []).filter(nc => nc.isDb).forEach(nc => { window._dbQueriesByHash[nc.hash] = nc.sql || nc.call; });
+        const rows = (ep.networkCallsDetail || []).map(nc =>
+          nc.isDb
+            ? '<tr><td class="call-cell"><span class="call-link hash-link" onclick="showDbQuery(\'' + nc.hash + '\')">' + nc.hash + '</span><span class="db-badge">DB</span></td><td>' + nc.totalTime + '</td></tr>'
+            : '<tr><td><span class="call-link">' + nc.call + '</span></td><td>' + nc.totalTime + '</td></tr>'
+        ).join('');
+        networkEl.innerHTML = '<div class="detail-tab-content"><h4>Network Calls Made</h4><div class="db-calls-layout"><div class="db-calls-table-wrap"><div class="calls-table-wrap"><table class="calls-table"><thead><tr><th>Call</th><th>Duration</th></tr></thead><tbody>' + rows + '</tbody></table></div></div><div class="query-viewer-card" id="dbQueryViewer"><div class="placeholder" id="dbQueryPlaceholder">Click any DB hash to view the query</div><div class="query-display" id="dbQueryDisplay" style="display:none"></div></div></div></div>';
+      }
+    }
+
+    function showDetail(id) {
+      selectedEndpointId = id;
+      selectedDetailTab = 'summary';
+      const ep = endpoints.find(e => e.id === id) || endpoints[0];
+      const statusColor = ep.status >= 200 && ep.status < 300 ? 'var(--success)' : 'var(--warning)';
+      const successColor = ep.status >= 200 && ep.status < 300 ? 'var(--success)' : 'var(--text)';
+      document.getElementById('detailCard').innerHTML =
+        '<div class="card" id="detailKpiCard">' +
+          '<div class="detail-header"><span class="method">' + ep.method + '</span><span class="path">' + ep.endpoint + '</span></div>' +
+          '<div class="metric-cards">' +
+            '<div class="metric-card"><div class="label">Calls:</div><div class="value">' + ep.calls.toLocaleString() + '</div></div>' +
+            '<div class="metric-card"><div class="label">Average Latency:</div><div class="value">' + ep.averageLatency + ' ms</div></div>' +
+            '<div class="metric-card"><div class="label">Success Rate:</div><div class="value success">' + ep.successRate + '%</div></div>' +
+            '<div class="metric-card"><div class="label">Error Rate:</div><div class="value error">' + ep.errorRate + '%</div></div>' +
+            '<div class="metric-card"><div class="label">P99 Latency:</div><div class="value">' + ep.p99 + ' ms</div></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="card detail-tabs-card">' +
+          '<div class="detail-tabs">' +
+            '<button class="detail-tab active" id="tabSummary" onclick="setDetailTab(\'summary\')">Summary</button>' +
+            '<button class="detail-tab" id="tabNetwork" onclick="setDetailTab(\'network\')">Network calls</button>' +
+          '</div>' +
+          '<div class="tab-panel active" id="panelSummary"></div>' +
+          '<div class="tab-panel" id="panelNetwork"></div>' +
+        '</div>' +
+        '<div class="card detail-agg-card" id="detailAggCard">' +
+          '<div class="aggregated-heading">Aggregated summary</div>' +
+          '<div class="aggregated-grid">' +
+            '<div class="aggregated-item"><span class="agg-label">Wait time:</span><span class="agg-value">' + ep.waitTime + ' ms</span></div>' +
+            '<div class="aggregated-item"><span class="agg-label">Compute time:</span><span class="agg-value">' + ep.computeTime + ' ms</span></div>' +
+            '<div class="aggregated-item"><span class="agg-label">Network calls:</span><span class="agg-value">' + ep.networkCalls + '</span></div>' +
+            '<div class="aggregated-item"><span class="agg-label">DB calls:</span><span class="agg-value">' + ep.dbCalls + '</span></div>' +
+          '</div>' +
+        '</div>';
+      renderDetailTabContent();
+      setDetailTab('summary');
+      document.getElementById('dashboard').classList.add('hidden');
+      document.getElementById('detail').classList.add('active');
+    }
+
+    function showDashboard() {
+      document.getElementById('dashboard').classList.remove('hidden');
+      document.getElementById('detail').classList.remove('active');
+    }
+
+    function refresh() {
+      endpoints = generateEndpoints();
+      resetFilters();
+      updateChart();
+    }
+
+    endpoints = generateEndpoints();
+    updateChart();
+    renderEndpoints();
+  </script>
+</body>
+</html>
